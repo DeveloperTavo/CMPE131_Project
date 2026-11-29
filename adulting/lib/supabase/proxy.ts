@@ -37,11 +37,12 @@ export async function updateSession(request: NextRequest) {
   const isAuthPage = AUTH_PAGES.some((page) => path.startsWith(page));
   const isHomePage = path === "/";
 
-  // Sends the visitor to another page, keeping any refreshed login cookies
-  function redirectTo(pathname: string) {
+  // Sends the visitor to another page, keeping any refreshed login cookies.
+  // "next" remembers where they were going, so login can send them back after.
+  function redirectTo(pathname: string, next?: string) {
     const url = request.nextUrl.clone();
     url.pathname = pathname;
-    url.search = "";
+    url.search = next ? `?next=${encodeURIComponent(next)}` : "";
     const redirectResponse = NextResponse.redirect(url);
     response.cookies.getAll().forEach((cookie) => redirectResponse.cookies.set(cookie));
     return redirectResponse;
@@ -49,7 +50,7 @@ export async function updateSession(request: NextRequest) {
 
   // Rule 1: Not logged in, and trying to see a private page? Go to login.
   if (!user && !isAuthPage && !isHomePage) {
-    return redirectTo("/login");
+    return redirectTo("/login", path + request.nextUrl.search);
   }
 
   // Rule 2: Already logged in, and on login, signup, or home? Go to dashboard.
