@@ -10,6 +10,7 @@ export type Task = {
   due_at: string;
   notes: string | null;
   frequency?: string;
+  owner_id?: string; // who created the task
 };
 
 // Display name, color bar, and subtitle for each category

@@ -5,14 +5,16 @@ import { createClient } from "@/lib/supabase/server";
 import MiniCalendar from "@/components/dashboard/MiniCalendar";
 import CompleteButton from "@/components/CompleteButton";
 import SuggestionList from "@/components/suggestions/SuggestionList";
+import ShareBadge, { ViewOnlyIcon } from "@/components/sharing/ShareBadge";
 import { CATEGORY_INFO, type Task } from "@/lib/task-helpers";
+import { loadSharing, type ShareInfo } from "@/lib/sharing";
 import {
   addDays,
   dateKey,
   formatKey,
   formatTime,
   greetingFor,
-  weekdayIndex,
+  nextMondayKey,
 } from "@/lib/dates";
 
 export default function DashboardPage() {
@@ -36,17 +38,17 @@ async function Dashboard() {
     redirect("/login");
   }
 
-  // 2. Get their name and time zone
+  // 2. Their name and time zone
   const { data: profile } = await supabase
     .from("profiles")
     .select("full_name, timezone")
     .eq("id", user.id)
     .single();
 
-  // 3. Get all their unfinished tasks, soonest first
+  // 3. Unfinished tasks: their own AND ones shared with them, soonest first
   const { data: tasks } = await supabase
     .from("tasks")
-    .select("id, title, category, due_at, notes")
+    .select("id, title, category, due_at, notes, owner_id")
     .eq("status", "pending")
     .order("due_at");
 
@@ -55,19 +57,19 @@ async function Dashboard() {
   const now = new Date();
   const todayKey = dateKey(now, timeZone);
 
-  // 4. Label each task with the day it's due, e.g. "2026-11-20"
+  // 4. Label each task with the day it's due
   const tasksWithDay = ((tasks ?? []) as Task[]).map((task) => ({
     ...task,
     dayKey: dateKey(new Date(task.due_at), timeZone),
   }));
 
-  // 5. Sort tasks into today, overdue, and next week
+  // 5. Who owns each task, who it's shared with, and whether I can check it off
+  const sharing = await loadSharing(user.id, tasksWithDay);
+
+  // 6. Sort tasks into today, overdue, and next week
   const todaysTasks = tasksWithDay.filter((task) => task.dayKey === todayKey);
   const overdueTasks = tasksWithDay.filter((task) => task.dayKey < todayKey);
-
-  const today = weekdayIndex(todayKey); // 0 = Sunday ... 6 = Saturday
-  const daysUntilNextMonday = today === 0 ? 1 : 8 - today;
-  const nextMonday = addDays(todayKey, daysUntilNextMonday);
+  const nextMonday = nextMondayKey(todayKey);
   const nextWeek = Array.from({ length: 7 }, (_, i) => addDays(nextMonday, i));
 
   return (
@@ -95,7 +97,12 @@ async function Dashboard() {
                 <li className="text-gray-500">Nothing due today. Enjoy! 🎉</li>
               )}
               {todaysTasks.map((task) => (
-                <TaskLine key={task.id} task={task} time={formatTime(task.due_at, timeZone)} />
+                <TaskLine
+                  key={task.id}
+                  task={task}
+                  time={formatTime(task.due_at, timeZone)}
+                  info={sharing.infoFor(task)}
+                />
               ))}
             </ul>
           </div>
@@ -126,6 +133,7 @@ async function Dashboard() {
                           key={task.id}
                           task={task}
                           time={formatTime(task.due_at, timeZone)}
+                          info={sharing.infoFor(task)}
                         />
                       ))}
                     </ul>
@@ -148,19 +156,32 @@ async function Dashboard() {
               <p className="text-sm text-gray-600">Nothing overdue. Great job! 🙌</p>
             ) : (
               <ul className="flex flex-col gap-3">
-                {overdueTasks.map((task) => (
-                  <li key={task.id} className="flex items-center gap-3 text-sm">
-                    <CompleteButton taskId={task.id} taskTitle={task.title} category={task.category} />
-                    <span className="font-semibold text-gray-600">
-                      {formatKey(task.dayKey, { month: "numeric", day: "2-digit" })}
-                    </span>
-                    <span className="font-semibold">{task.title}</span>
-                  </li>
-                ))}
+                {overdueTasks.map((task) => {
+                  const info = sharing.infoFor(task);
+
+                  return (
+                    <li key={task.id} className="flex items-center gap-3 text-sm">
+                      {info.canComplete ? (
+                        <CompleteButton
+                          taskId={task.id}
+                          taskTitle={task.title}
+                          category={task.category}
+                        />
+                      ) : (
+                        <ViewOnlyIcon />
+                      )}
+                      <span className="font-semibold text-gray-600">
+                        {formatKey(task.dayKey, { month: "numeric", day: "2-digit" })}
+                      </span>
+                      <span className="font-semibold">{task.title}</span>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>
         </section>
+
         <section>
           <h2 className="mb-3 text-xl font-bold">Suggested for You</h2>
           <Suspense fallback={<p className="text-sm text-gray-500">Loading suggestions...</p>}>
@@ -172,14 +193,19 @@ async function Dashboard() {
   );
 }
 
-// One task: check button, colored category bar, title, and time
-function TaskLine({ task, time }: { task: Task; time: string }) {
+// One task: check button (or eye if view-only), category bar, title, time, and sharing label
+function TaskLine({ task, time, info }: { task: Task; time: string; info: ShareInfo }) {
   return (
-    <li className="flex items-center gap-3">
-      <CompleteButton taskId={task.id} taskTitle={task.title} category={task.category} />
+    <li className="flex flex-wrap items-center gap-3">
+      {info.canComplete ? (
+        <CompleteButton taskId={task.id} taskTitle={task.title} category={task.category} />
+      ) : (
+        <ViewOnlyIcon />
+      )}
       <span className={`h-6 w-1 shrink-0 rounded-full ${CATEGORY_INFO[task.category].color}`} />
       <span className="font-semibold">{task.title}</span>
       <span className="text-sm text-gray-500">{time}</span>
+      <ShareBadge info={info} />
     </li>
   );
 }

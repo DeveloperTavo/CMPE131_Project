@@ -5,7 +5,10 @@ import { redirect } from "next/navigation";
 import { Plus } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import CompleteButton from "@/components/CompleteButton";
+import ShareBadge, { ViewOnlyIcon } from "@/components/sharing/ShareBadge";
+import ShareButton from "@/components/sharing/ShareButton";
 import { CATEGORY_INFO, FREQUENCY_LABELS, type Category, type Task } from "@/lib/task-helpers";
+import { loadSharing, type ShareInfo } from "@/lib/sharing";
 import { addDays, dateKey, formatKey, formatTime, nextMondayKey } from "@/lib/dates";
 
 // One page design, reused for Household, Auto, Health, and Finances
@@ -54,10 +57,10 @@ async function CategoryTasks({ category }: { category: Category }) {
     .eq("id", user.id)
     .single();
 
-  // Only unfinished tasks in THIS category, soonest first
+  // Unfinished tasks in THIS category (mine and shared with me), soonest first
   const { data: tasks } = await supabase
     .from("tasks")
-    .select("id, title, category, due_at, notes, frequency")
+    .select("id, title, category, due_at, notes, frequency, owner_id")
     .eq("status", "pending")
     .eq("category", category)
     .order("due_at");
@@ -71,6 +74,8 @@ async function CategoryTasks({ category }: { category: Category }) {
     ...task,
     dayKey: dateKey(new Date(task.due_at), timeZone),
   }));
+
+  const sharing = await loadSharing(user.id, tasksWithDay);
 
   // Sort every task into exactly one column
   const columns = [
@@ -121,6 +126,8 @@ async function CategoryTasks({ category }: { category: Category }) {
                 dayKey={task.dayKey}
                 timeZone={timeZone}
                 overdue={column.highlight}
+                info={sharing.infoFor(task)}
+                shareable={sharing.shareable}
               />
             ))}
           </div>
@@ -136,20 +143,28 @@ function TaskCard({
   dayKey,
   timeZone,
   overdue,
+  info,
+  shareable,
 }: {
   task: Task;
   dayKey: string;
   timeZone: string;
   overdue: boolean;
+  info: ShareInfo;
+  shareable: { id: string; name: string }[];
 }) {
   return (
     <article className={`rounded-2xl p-4 shadow-sm ${overdue ? "bg-amber-100" : "bg-white"}`}>
       <div className="flex items-start gap-3">
-        <CompleteButton taskId={task.id} taskTitle={task.title} category={task.category} />
+        {info.canComplete ? (
+          <CompleteButton taskId={task.id} taskTitle={task.title} category={task.category} />
+        ) : (
+          <ViewOnlyIcon />
+        )}
         <span
           className={`mt-1 h-5 w-1 shrink-0 rounded-full ${CATEGORY_INFO[task.category].color}`}
         />
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <h3 className="font-semibold">{task.title}</h3>
           <p className="text-sm text-gray-600">
             Due: {formatKey(dayKey, { weekday: "short", month: "short", day: "numeric" })} at{" "}
@@ -163,6 +178,19 @@ function TaskCard({
               <span className="font-semibold">Notes:</span> {task.notes}
             </p>
           )}
+
+          {/* Sharing: label + Share button (only on your own tasks) */}
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <ShareBadge info={info} />
+            {info.isOwner && (
+              <ShareButton
+                taskId={task.id}
+                taskTitle={task.title}
+                people={shareable}
+                current={info.sharedWith}
+              />
+            )}
+          </div>
         </div>
       </div>
     </article>
