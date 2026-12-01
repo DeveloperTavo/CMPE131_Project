@@ -9,6 +9,5 @@ export async function proxy(request: NextRequest) {
 // Which pages the guard checks: everything except images and Next.js's internal files
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
-  ],
+    "/((?!api/|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",  ],
 };
