@@ -78,3 +78,28 @@ export async function completeTask(taskId: string): Promise<{ error: string | nu
   revalidatePath("/", "layout");
   return { error: null };
 }
+
+// Deletes a task. Only the owner can do this.
+// For repeating tasks, this also stops future copies, because the next
+// copy is only created when the current one is checked off.
+export async function deleteTask(taskId: string): Promise<{ error: string | null }> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) return { error: "Please log in again." };
+
+  const { error, count } = await supabase
+    .from("tasks")
+    .delete({ count: "exact" }) // tell us how many rows were deleted
+    .eq("id", taskId)
+    .eq("owner_id", user.id); // only YOUR task (the database checks this too)
+
+  if (error || count === 0) {
+    return { error: "Couldn't delete this task." };
+  }
+
+  revalidatePath("/", "layout"); // remove it from every page right away
+  return { error: null };
+}

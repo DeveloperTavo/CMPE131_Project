@@ -7,6 +7,8 @@ import { createClient } from "@/lib/supabase/server";
 import CompleteButton from "@/components/CompleteButton";
 import ShareBadge, { ViewOnlyIcon } from "@/components/sharing/ShareBadge";
 import ShareButton from "@/components/sharing/ShareButton";
+import DangerButton from "@/components/DangerButton";
+import { deleteTask } from "@/lib/actions/tasks";
 import { CATEGORY_INFO, FREQUENCY_LABELS, type Category, type Task } from "@/lib/task-helpers";
 import { loadSharing, type ShareInfo } from "@/lib/sharing";
 import { addDays, dateKey, formatKey, formatTime, nextMondayKey } from "@/lib/dates";
@@ -179,16 +181,28 @@ function TaskCard({
             </p>
           )}
 
-          {/* Sharing: label + Share button (only on your own tasks) */}
+          {/* Sharing label, plus Share and Delete buttons (only on your own tasks) */}
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <ShareBadge info={info} />
             {info.isOwner && (
-              <ShareButton
-                taskId={task.id}
-                taskTitle={task.title}
-                people={shareable}
-                current={info.sharedWith}
-              />
+              <>
+                <ShareButton
+                  taskId={task.id}
+                  taskTitle={task.title}
+                  people={shareable}
+                  current={info.sharedWith}
+                />
+                <DangerButton
+                  label="Delete"
+                  pendingLabel="Deleting..."
+                  confirmMessage={
+                    task.frequency && task.frequency !== "once"
+                      ? `Delete "${task.title}"? It repeats, so this also stops all future reminders for it. This can't be undone.`
+                      : `Delete "${task.title}"? This can't be undone.`
+                  }
+                  action={deleteTask.bind(null, task.id)}
+                />
+              </>
             )}
           </div>
         </div>
