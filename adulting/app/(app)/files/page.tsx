@@ -114,7 +114,7 @@ async function FileList() {
 
             <ul className="mt-3 flex flex-wrap gap-6">
               {group.docs.map((doc) => (
-                <FileTile key={doc.id} doc={doc} url={linkFor.get(doc.storage_path)} />
+                <FileTile key={doc.id} doc={doc} url={linkFor.get(doc.storage_path) ?? undefined} />
               ))}
             </ul>
           </section>
