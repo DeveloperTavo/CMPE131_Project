@@ -1,6 +1,7 @@
 import "server-only";
 import { Resend } from "resend";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { sendSms } from "@/lib/sms";
 import { CATEGORY_INFO, type Category } from "@/lib/task-helpers";
 
 type DueTask = {
@@ -16,14 +17,16 @@ type DueTask = {
 
 type Person = {
   email: string | null;
+  phone: string | null;
   name: string | null;
   timeZone: string;
   wantsEmail: boolean;
+  wantsSms: boolean;
 };
 
 type AdminClient = ReturnType<typeof createAdminClient>;
 
-// Finds every task whose reminder time has arrived and emails the right people.
+// Finds every task whose reminder time has arrived and emails / texts the right people.
 export async function sendDueReminders() {
   const supabase = createAdminClient();
   const resend = new Resend(process.env.RESEND_API_KEY);
@@ -33,7 +36,12 @@ export async function sendDueReminders() {
   // 1. Grab due reminders (and mark them, so they're never sent twice)
   const { data, error } = await supabase.rpc("claim_due_reminders");
   if (error) {
-    return { tasksChecked: 0, emailsSent: 0, failures: [`Couldn't load reminders: ${error.message}`] };
+    return {
+      tasksChecked: 0,
+      emailsSent: 0,
+      smsSent: 0,
+      failures: [`Couldn't load reminders: ${error.message}`],
+    };
   }
   const tasks = (data ?? []) as DueTask[];
 
@@ -48,11 +56,10 @@ export async function sendDueReminders() {
   }
 
   let emailsSent = 0;
+  let smsSent = 0;
   const failures: string[] = [];
 
   for (const task of tasks) {
-    if (!task.notify_email) continue;
-
     // 2. Who should hear about it: the owner + everyone it's shared with
     const { data: shares } = await supabase
       .from("task_shares")
@@ -62,44 +69,53 @@ export async function sendDueReminders() {
     const recipientIds = [task.owner_id, ...(shares ?? []).map((s) => String(s.user_id))];
     const owner = await getPerson(task.owner_id);
 
-    // 3. Email each of them
     for (const userId of recipientIds) {
       const person = await getPerson(userId);
-      if (!person.email || !person.wantsEmail) continue;
+      const sharedBy = userId === task.owner_id ? null : owner.name || "Someone";
+      const when = formatWhen(task.due_at, person.timeZone);
 
-      const email = buildReminderEmail({
-        task,
-        person,
-        sharedBy: userId === task.owner_id ? null : owner.name || "Someone",
-        appUrl,
-      });
+      // 3a. Email: only if the TASK and the PERSON both want email
+      if (task.notify_email && person.wantsEmail && person.email) {
+        const email = buildReminderEmail({ task, person, sharedBy, when, appUrl });
 
-      const { error: sendError } = await resend.emails.send({
-        from,
-        to: person.email,
-        subject: email.subject,
-        html: email.html,
-        text: email.text,
-      });
+        const { error: sendError } = await resend.emails.send({
+          from,
+          to: person.email,
+          subject: email.subject,
+          html: email.html,
+          text: email.text,
+        });
 
-      if (sendError) {
-        failures.push(`"${task.title}" to ${person.email}: ${sendError.message}`);
-      } else {
-        emailsSent++;
+        if (sendError) {
+          failures.push(`Email "${task.title}" to ${person.email}: ${sendError.message}`);
+        } else {
+          emailsSent++;
+        }
+
+        await wait(600); // Resend's free plan allows about 2 emails per second
       }
 
-      await wait(600); // Resend's free plan allows about 2 emails per second
+      // 3b. Text: only if the TASK and the PERSON both want SMS, and they have a phone
+      if (task.notify_sms && person.wantsSms && person.phone) {
+        const smsError = await sendSms(person.phone, buildReminderText({ task, sharedBy, when, appUrl }));
+
+        if (smsError) {
+          failures.push(`SMS "${task.title}" to ${maskPhone(person.phone)}: ${smsError}`);
+        } else {
+          smsSent++;
+        }
+      }
     }
   }
 
-  return { tasksChecked: tasks.length, emailsSent, failures };
+  return { tasksChecked: tasks.length, emailsSent, smsSent, failures };
 }
 
 // Looks up someone's email (from Supabase Auth) and settings (from profiles)
 async function loadPerson(supabase: AdminClient, userId: string): Promise<Person> {
   const { data: profile } = await supabase
     .from("profiles")
-    .select("full_name, timezone, notify_email")
+    .select("full_name, phone, timezone, notify_email, notify_sms")
     .eq("id", userId)
     .maybeSingle();
 
@@ -107,10 +123,41 @@ async function loadPerson(supabase: AdminClient, userId: string): Promise<Person
 
   return {
     email: userData?.user?.email ?? null,
+    phone: profile?.phone ?? null,
     name: profile?.full_name ?? null,
     timeZone: profile?.timezone ?? "America/Los_Angeles",
     wantsEmail: profile?.notify_email ?? true,
+    wantsSms: profile?.notify_sms ?? false,
   };
+}
+
+// "Tue, Dec 2, 8:45 AM" in the person's own time zone
+function formatWhen(dueAt: string, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(dueAt));
+}
+
+// A short text message (texts should stay short, about 160 characters)
+function buildReminderText({
+  task,
+  sharedBy,
+  when,
+  appUrl,
+}: {
+  task: DueTask;
+  sharedBy: string | null;
+  when: string;
+  appUrl: string;
+}): string {
+  const title = task.title.replace(/\s+/g, " ").slice(0, 60);
+  const shared = sharedBy ? ` (shared by ${sharedBy})` : "";
+  return `Adulting reminder: ${title} is due ${when}${shared}. ${appUrl}/dashboard`;
 }
 
 // Builds the email's subject line, HTML version, and plain-text version
@@ -118,23 +165,15 @@ function buildReminderEmail({
   task,
   person,
   sharedBy,
+  when,
   appUrl,
 }: {
   task: DueTask;
   person: Person;
   sharedBy: string | null;
+  when: string;
   appUrl: string;
 }) {
-  // Show the due time in THIS person's time zone
-  const when = new Intl.DateTimeFormat("en-US", {
-    timeZone: person.timeZone,
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(new Date(task.due_at));
-
   const category = CATEGORY_INFO[task.category]?.label ?? "Task";
   const firstName = (person.name ?? "").split(" ")[0] || "there";
   const title = task.title.replace(/[\r\n]+/g, " ");
@@ -172,7 +211,7 @@ function buildReminderEmail({
           : ""
       }
       <a href="${appUrl}/dashboard" style="display: inline-block; margin-top: 24px; background: #1f4d2e; color: #ffffff; padding: 12px 20px; border-radius: 8px; text-decoration: none; font-weight: 700;">Open Adulting</a>
-      <p style="font-size: 12px; color: #999; margin-top: 28px;">You're getting this because this task has email reminders turned on.</p>
+      <p style="font-size: 12px; color: #999; margin-top: 28px;">You're getting this because this task has email reminders turned on. You can change this in Settings.</p>
     </div>
   </div>`;
 
@@ -187,6 +226,11 @@ function escapeHtml(value: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+// Only show the last 4 digits of a phone number in logs: •••1234
+function maskPhone(phone: string): string {
+  return `•••${phone.slice(-4)}`;
 }
 
 function wait(ms: number) {

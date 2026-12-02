@@ -83,7 +83,7 @@ export default function NewTaskForm({ defaultCategory = "household" }: { default
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" name="notifySms" className="h-4 w-4 accent-brand" />
           Text message (SMS)
-          <span className="text-gray-400">(we&apos;ll ask for your phone number later)</span>
+          <span className="text-gray-400">(add your phone number in Settings)</span>
         </label>
       </fieldset>
 
