@@ -1,6 +1,0 @@
-{
-  "dependencies": {
-    "resend": "^6.41.0",
-    "server-only": "^0.0.1"
-  }
-}
