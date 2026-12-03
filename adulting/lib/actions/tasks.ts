@@ -4,6 +4,9 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { FREQUENCY_LABELS } from "@/lib/task-helpers";
+import { dateKey } from "@/lib/dates";
+
+const MAX_YEARS_AHEAD = 10; // tasks can be due up to 10 years from today
 
 // The only values we allow. These match the rules in our database.
 const CATEGORIES = ["household", "auto", "health", "finances"];
@@ -33,13 +36,42 @@ export async function createTask(formData: FormData) {
   if (!FREQUENCIES.includes(frequency)) goBackWithError("Please pick how often it repeats.");
   if (!REMIND_OPTIONS.includes(remindBefore)) goBackWithError("Please pick when to be reminded.");
 
-  const dueAt = new Date(dueAtText);
+    const dueAt = new Date(dueAtText);
   if (!dueAtText || Number.isNaN(dueAt.getTime())) {
     goBackWithError("Please pick a valid due date and time.");
   }
 
-  // 3. Save it. owner_id is filled in automatically with the logged-in user.
   const supabase = await createClient();
+
+  // 3. The due date must be today or later (in the user's time zone), and not too far away
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("timezone")
+    .eq("id", user.id)
+    .single();
+
+  const timeZone = profile?.timezone ?? "America/Los_Angeles";
+  const now = new Date();
+
+  if (dateKey(dueAt, timeZone) < dateKey(now, timeZone)) {
+    goBackWithError("The due date can't be in the past. Pick today or a later date.");
+  }
+
+  const latestAllowed = new Date(now);
+  latestAllowed.setFullYear(now.getFullYear() + MAX_YEARS_AHEAD);
+  if (dueAt > latestAllowed) {
+    goBackWithError(`The due date must be within ${MAX_YEARS_AHEAD} years from today.`);
+  }
+
+  // 4. Save it. owner_id is filled in automatically with the logged-in user.
   const { error } = await supabase.from("tasks").insert({
     title,
     category,

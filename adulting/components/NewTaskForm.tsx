@@ -8,6 +8,17 @@ import { FREQUENCY_LABELS } from "@/lib/task-helpers";
 
 const inputStyle =
   "w-full rounded-lg border border-gray-300 px-3 py-2 font-normal text-gray-900 shadow-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-light/40";
+// Today and 10 years from today, as "YYYY-MM-DD", in the user's own time zone
+function getDateLimits() {
+  const toKey = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+  const today = new Date();
+  const latest = new Date();
+  latest.setFullYear(today.getFullYear() + 10);
+
+  return { min: toKey(today), max: toKey(latest) };
+}
 
 export default function NewTaskForm({ defaultCategory = "household" }: { defaultCategory?: string }) {  
   // Runs in the browser right before the form is sent to the server.
@@ -56,7 +67,18 @@ export default function NewTaskForm({ defaultCategory = "household" }: { default
         </Field>
 
         <Field label="Due date">
-          <input type="date" name="dueDate" required className={inputStyle} />
+          <input
+            type="date"
+            name="dueDate"
+            required
+            onFocus={(event) => {
+              // When the user clicks into the box, limit it to today through 10 years from now
+              const { min, max } = getDateLimits();
+              event.currentTarget.min = min;
+              event.currentTarget.max = max;
+            }}
+            className={inputStyle}
+          />
         </Field>
 
         <Field label="Due time">
