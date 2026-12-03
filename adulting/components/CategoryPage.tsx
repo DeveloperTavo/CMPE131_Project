@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
-import { Plus } from "lucide-react";
+import { Pencil, Plus } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import CompleteButton from "@/components/CompleteButton";
 import ShareBadge, { ViewOnlyIcon } from "@/components/sharing/ShareBadge";
@@ -186,6 +186,13 @@ function TaskCard({
             <ShareBadge info={info} />
             {info.isOwner && (
               <>
+                <Link
+                  href={`/tasks/${task.id}/edit`}
+                  className="inline-flex items-center gap-1 rounded-full border border-gray-300 px-2 py-0.5 text-xs font-semibold text-gray-600 hover:border-brand hover:text-brand"
+                >
+                  <Pencil className="h-3 w-3" />
+                  Edit
+                </Link>
                 <ShareButton
                   taskId={task.id}
                   taskTitle={task.title}

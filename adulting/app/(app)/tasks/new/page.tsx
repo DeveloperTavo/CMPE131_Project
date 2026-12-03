@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import FormError from "@/components/FormError";
-import NewTaskForm from "@/components/NewTaskForm";
+import TaskForm from "@/components/TaskForm";
 import { CATEGORIES, type Category } from "@/lib/task-helpers";
 
 type Params = Promise<{ error?: string; category?: string }>;
@@ -27,5 +27,5 @@ async function FormWithCategory({ searchParams }: { searchParams: Params }) {
   const { category } = await searchParams;
   const isValid = CATEGORIES.includes(category as Category);
 
-  return <NewTaskForm defaultCategory={isValid ? category : "household"} />;
+  return <TaskForm defaultCategory={isValid ? category : "household"} />;
 }
