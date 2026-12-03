@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Form from "next/form";
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { Bell, Inbox, Search, LogOut } from "lucide-react";
@@ -28,15 +29,24 @@ export default function TopBar() {
         ))}
       </nav>
 
-      {/* Search box (we'll make it work in a later commit) */}
-      <div className="relative ml-auto w-full max-w-md">
+      {/* Search box: pressing Enter goes to /search?q=what-you-typed */}
+      <Form action="/search" role="search" className="relative ml-auto w-full max-w-md">
         <input
           type="search"
-          placeholder="Search a task"
+          name="q"
+          placeholder="Search tasks and files"
+          aria-label="Search tasks and files"
+          maxLength={100}
           className="w-full rounded-full border border-gray-300 bg-white py-2 pl-4 pr-10 text-sm outline-none focus:border-brand"
         />
-        <Search className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500" />
-      </div>
+        <button
+          type="submit"
+          aria-label="Search"
+          className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-brand"
+        >
+          <Search className="h-4 w-4" />
+        </button>
+      </Form>
 
       {/* Bell and inbox icons */}
       <button aria-label="Notifications" className="text-gray-700 hover:text-brand">
