@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 // Creates a new one-time invite link and returns its secret token
 export async function createInvitation(): Promise<{ token: string | null; error: string | null }> {
@@ -74,12 +75,20 @@ export async function updateTaskShares(
   // Make sure this is YOUR task (the database also checks this)
   const { data: task } = await supabase
     .from("tasks")
-    .select("id")
+    .select("id, title")
     .eq("id", taskId)
     .eq("owner_id", user.id)
     .maybeSingle();
 
   if (!task) return { error: "You can only share your own tasks." };
+
+  // Who it's shared with right now, so we can spot NEW people
+  const { data: currentShares } = await supabase
+    .from("task_shares")
+    .select("user_id")
+    .eq("task_id", taskId);
+  const alreadyShared = new Set((currentShares ?? []).map((share) => String(share.user_id)));
+  const newlyShared: string[] = [];
 
   for (const choice of choices) {
     if (choice.access === "none") {
@@ -100,7 +109,33 @@ export async function updateTaskShares(
       if (error) {
         return { error: "Couldn't share with one of the people you picked. Are you still connected?" };
       }
+
+      if (!alreadyShared.has(choice.userId)) newlyShared.push(choice.userId);
     }
+  }
+
+  // Let NEW people know, under their bell. Only the server can create notifications,
+  // so this uses the admin connection, with text WE write (never user-supplied links).
+  if (newlyShared.length > 0) {
+    const { data: me } = await supabase
+      .from("profiles")
+      .select("full_name")
+      .eq("id", user.id)
+      .single();
+    const myName = me?.full_name || "Someone";
+
+    await createAdminClient()
+      .from("notifications")
+      .insert(
+        newlyShared.map((userId) => ({
+          user_id: userId,
+          task_id: taskId,
+          kind: "shared",
+          title: `${myName} shared a task with you`,
+          body: task.title,
+          link: "/shared",
+        }))
+      );
   }
 
   revalidatePath("/", "layout");

@@ -26,7 +26,8 @@ type Person = {
 
 type AdminClient = ReturnType<typeof createAdminClient>;
 
-// Finds every task whose reminder time has arrived and emails / texts the right people.
+// Finds every task whose reminder time has arrived, then notifies the right people:
+// in-app (always), by email and by text (when they've turned those on).
 export async function sendDueReminders() {
   const supabase = createAdminClient();
   const resend = new Resend(process.env.RESEND_API_KEY);
@@ -38,6 +39,7 @@ export async function sendDueReminders() {
   if (error) {
     return {
       tasksChecked: 0,
+      notificationsCreated: 0,
       emailsSent: 0,
       smsSent: 0,
       failures: [`Couldn't load reminders: ${error.message}`],
@@ -55,6 +57,7 @@ export async function sendDueReminders() {
     return person;
   }
 
+  let notificationsCreated = 0;
   let emailsSent = 0;
   let smsSent = 0;
   const failures: string[] = [];
@@ -69,12 +72,35 @@ export async function sendDueReminders() {
     const recipientIds = [task.owner_id, ...(shares ?? []).map((s) => String(s.user_id))];
     const owner = await getPerson(task.owner_id);
 
+    // 3. In-app notifications for everyone (shows up under the bell)
+    const inAppRows = [];
+    for (const userId of recipientIds) {
+      const person = await getPerson(userId);
+      const sharedBy = userId === task.owner_id ? null : owner.name || "Someone";
+      inAppRows.push({
+        user_id: userId,
+        task_id: task.id,
+        kind: "reminder",
+        title: `Reminder: ${task.title.slice(0, 80)}`,
+        body: `Due ${formatWhen(task.due_at, person.timeZone)}${sharedBy ? ` · shared by ${sharedBy}` : ""}`,
+        link: `/${task.category}`,
+      });
+    }
+
+    const { error: notifyError } = await supabase.from("notifications").insert(inAppRows);
+    if (notifyError) {
+      failures.push(`In-app "${task.title}": ${notifyError.message}`);
+    } else {
+      notificationsCreated += inAppRows.length;
+    }
+
+    // 4. Email and text, for people who want them
     for (const userId of recipientIds) {
       const person = await getPerson(userId);
       const sharedBy = userId === task.owner_id ? null : owner.name || "Someone";
       const when = formatWhen(task.due_at, person.timeZone);
 
-      // 3a. Email: only if the TASK and the PERSON both want email
+      // Email: only if the TASK and the PERSON both want email
       if (task.notify_email && person.wantsEmail && person.email) {
         const email = buildReminderEmail({ task, person, sharedBy, when, appUrl });
 
@@ -95,9 +121,12 @@ export async function sendDueReminders() {
         await wait(600); // Resend's free plan allows about 2 emails per second
       }
 
-      // 3b. Text: only if the TASK and the PERSON both want SMS, and they have a phone
+      // Text: only if the TASK and the PERSON both want SMS, and they have a phone
       if (task.notify_sms && person.wantsSms && person.phone) {
-        const smsError = await sendSms(person.phone, buildReminderText({ task, sharedBy, when, appUrl }));
+        const smsError = await sendSms(
+          person.phone,
+          buildReminderText({ task, sharedBy, when, appUrl })
+        );
 
         if (smsError) {
           failures.push(`SMS "${task.title}" to ${maskPhone(person.phone)}: ${smsError}`);
@@ -108,7 +137,7 @@ export async function sendDueReminders() {
     }
   }
 
-  return { tasksChecked: tasks.length, emailsSent, smsSent, failures };
+  return { tasksChecked: tasks.length, notificationsCreated, emailsSent, smsSent, failures };
 }
 
 // Looks up someone's email (from Supabase Auth) and settings (from profiles)

@@ -2,7 +2,8 @@ import Link from "next/link";
 import Form from "next/form";
 import { Suspense } from "react";
 import { connection } from "next/server";
-import { Bell, Inbox, Search, LogOut } from "lucide-react";
+import { Bell, Search, LogOut } from "lucide-react";
+import NotificationBell, { type NotificationItem } from "@/components/NotificationBell";
 import { createClient } from "@/lib/supabase/server";
 import { logout } from "@/lib/actions/auth";
 
@@ -48,13 +49,10 @@ export default function TopBar() {
         </button>
       </Form>
 
-      {/* Bell and inbox icons */}
-      <button aria-label="Notifications" className="text-gray-700 hover:text-brand">
-        <Bell className="h-6 w-6" />
-      </button>
-      <button aria-label="Inbox" className="text-gray-700 hover:text-brand">
-        <Inbox className="h-6 w-6" />
-      </button>
+      {/* Notifications bell (needs to know who's logged in) */}
+      <Suspense fallback={<Bell className="h-6 w-6 text-gray-700" />}>
+        <NotificationsLoader />
+      </Suspense>
 
       {/* Avatar + log out (needs to know who's logged in) */}
       <Suspense fallback={<div className="h-10 w-10 rounded-full bg-brand-light/40" />}>
@@ -99,4 +97,51 @@ async function UserMenu() {
       </form>
     </div>
   );
+}
+
+// Loads your latest notifications and your unread count for the bell
+async function NotificationsLoader() {
+  await connection();
+  const supabase = await createClient();
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) return null;
+
+  const { data: rows } = await supabase
+    .from("notifications")
+    .select("id, kind, title, body, link, created_at, read_at")
+    .order("created_at", { ascending: false })
+    .limit(15);
+
+  // head: true = "just count them, don't send the rows"
+  const { count } = await supabase
+    .from("notifications")
+    .select("id", { count: "exact", head: true })
+    .is("read_at", null);
+
+  const now = new Date();
+  const items: NotificationItem[] = (rows ?? []).map((row) => ({
+    id: row.id,
+    kind: row.kind,
+    title: row.title,
+    body: row.body,
+    link: row.link,
+    ago: timeAgo(row.created_at, now),
+    isRead: row.read_at !== null,
+  }));
+
+  return <NotificationBell items={items} unreadCount={count ?? 0} />;
+}
+
+// "just now", "5m ago", "3h ago", "2d ago"
+function timeAgo(iso: string, now: Date): string {
+  const minutes = Math.floor((now.getTime() - new Date(iso).getTime()) / 60000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return `${Math.floor(hours / 24)}d ago`;
 }
