@@ -22,12 +22,6 @@ export default function Sidebar() {
       <Suspense fallback={<NavLinks pathname={null} />}>
         <HighlightedNavLinks />
       </Suspense>
-
-      {/* Placeholder for the Calvin assistant */}
-      <div className="mt-auto rounded-xl bg-white p-3 text-sm text-gray-400 shadow-sm">
-        Calvin here, how can I help?
-        <p className="mt-2 text-xs">(Coming soon)</p>
-      </div>
     </aside>
   );
 }

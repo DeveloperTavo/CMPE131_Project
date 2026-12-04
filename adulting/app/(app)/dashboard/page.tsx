@@ -185,6 +185,9 @@ async function Dashboard({ searchParams }: { searchParams: Params }) {
             {!showEmptyDays && !rangeHasTasks && (
               <p className="py-4 text-gray-500">Nothing scheduled. Enjoy the quiet! 🌿</p>
             )}
+            {!showEmptyDays && rangeHasTasks && (
+              <p className="pt-3 text-xs text-gray-400">Showing only days that have tasks.</p>
+            )}
 
             {rangeDays.map((dayKey) => {
               const dayTasks = tasksWithDay.filter((task) => task.dayKey === dayKey);
