@@ -116,7 +116,7 @@ export async function updateTaskShares(
 
   // Let NEW people know, under their bell. Only the server can create notifications,
   // so this uses the admin connection, with text WE write (never user-supplied links).
-  if (newlyShared.length > 0) {
+  if (newlyShared.length > 0 && process.env.SUPABASE_SECRET_KEY) {
     const { data: me } = await supabase
       .from("profiles")
       .select("full_name")
